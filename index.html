@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>人総クイズ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* plan: study tool for one med student, used on a phone between classes.
+   layout: single column, max 640px; home = countdown + mode cards + section list; quiz = one question per screen.
+   type: system sans; question 17px, options 16px; numbers tabular.
+   color: neutral paper, one teal accent; green/red only for right/wrong; past=amber badge, new=teal badge.
+   motion: none besides short color transitions.
+   state: per-question history in localStorage (try/catch), filter + last test remembered. */
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#f6f5f1,#16171a);
+  --card:light-dark(#ffffff,#202227);
+  --ink:light-dark(#1d1f23,#e8e8ea);
+  --mute:light-dark(#6a6d75,#9a9da6);
+  --line:light-dark(#e3e1da,#33363d);
+  --acc:light-dark(#0f766e,#4fbfb3);
+  --acc-soft:light-dark(#e2f2ef,#173734);
+  --ok:light-dark(#15803d,#5ccf86);
+  --ok-soft:light-dark(#e4f5e9,#183a24);
+  --ng:light-dark(#b91c1c,#f07c7c);
+  --ng-soft:light-dark(#fbe7e7,#43201f);
+  --past:light-dark(#92400e,#f2b866);
+  --past-soft:light-dark(#fdf0dc,#3a2c14);
+}
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:640px;margin:0 auto;padding:20px max(5vw,16px,env(safe-area-inset-right)) 48px max(5vw,16px,env(safe-area-inset-left))}
+h1{font-size:22px;margin:0 0 4px}
+h2{font-size:17px;margin:28px 0 10px}
+p{margin:0}
+.mute{color:var(--mute);font-size:14px}
+.num{font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;cursor:pointer}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 14px;min-height:44px}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#0b1f1d);font-weight:600}
+.btn:disabled{opacity:.45;cursor:default}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.seg button{flex:1;border:0;background:none;padding:8px 6px;min-height:40px;font-size:14px}
+.seg button[aria-pressed="true"]{background:var(--acc-soft);color:var(--acc);font-weight:600}
+.tabs{display:flex;gap:6px;margin:16px 0 0;overflow-x:auto}
+.tabs button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;font-size:14px;white-space:nowrap}
+.tabs button[aria-pressed="true"]{border-color:var(--acc);color:var(--acc);font-weight:600}
+.count{display:flex;align-items:baseline;gap:6px;margin-top:12px}
+.count b{font-size:32px;line-height:1}
+.modes{display:grid;gap:10px;grid-template-columns:1fr 1fr;margin-top:14px}
+.mode{text-align:left;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:14px;min-height:96px}
+.mode strong{display:block;font-size:16px}
+.mode span{font-size:13px;color:var(--mute)}
+.mode.main{grid-column:1/-1;border-color:var(--acc);background:var(--acc-soft)}
+.mode.main strong{color:var(--acc)}
+.sec{margin-top:10px}
+.sec-head{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:none;padding:0}
+.sec-head .t{flex:1;font-weight:600}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--acc)}
+.units{margin-top:10px;border-top:1px solid var(--line)}
+.unit{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
+.unit:last-child{border-bottom:0}
+.unit .n{flex:1;font-size:14px}
+.unit .s{font-size:12px;color:var(--mute);white-space:nowrap}
+.mini{border:1px solid var(--line);background:none;border-radius:8px;padding:4px 10px;font-size:13px;min-height:34px}
+.badge{display:inline-block;font-size:12px;font-weight:600;border-radius:6px;padding:1px 8px}
+.b-past{background:var(--past-soft);color:var(--past)}
+.b-new{background:var(--acc-soft);color:var(--acc)}
+.qtop{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
+.qtop .sp{flex:1}
+.prog{height:4px;background:var(--line);border-radius:2px;margin:10px 0 18px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--acc)}
+.qtext{font-size:17px;font-weight:600;margin:10px 0 4px;white-space:pre-wrap}
+.hint{font-size:13px;color:var(--acc);margin-bottom:12px}
+.opts{display:grid;gap:8px}
+.opt{display:flex;gap:10px;align-items:flex-start;text-align:left;border:1.5px solid var(--line);background:var(--card);border-radius:10px;padding:11px 12px;min-height:48px;transition:border-color .12s,background .12s}
+.opt .k{flex:none;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:12px;color:var(--mute)}
+.opt.multi .k{border-radius:6px}
+.opt[aria-pressed="true"]{border-color:var(--acc);background:var(--acc-soft)}
+.opt[aria-pressed="true"] .k{border-color:var(--acc);background:var(--acc);color:light-dark(#fff,#0b1f1d)}
+.opt.right{border-color:var(--ok);background:var(--ok-soft)}
+.opt.right .k{border-color:var(--ok);background:var(--ok);color:light-dark(#fff,#0b1f1d)}
+.opt.wrong{border-color:var(--ng);background:var(--ng-soft)}
+.opt.wrong .k{border-color:var(--ng);background:var(--ng);color:light-dark(#fff,#0b1f1d)}
+.opt:disabled{cursor:default;opacity:1}
+input[type=text]{font:inherit;width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.fb{margin-top:16px;border-radius:12px;padding:14px 16px;border:1px solid var(--line);background:var(--card)}
+.fb .v{font-weight:700;font-size:17px}
+.fb.ok .v{color:var(--ok)}
+.fb.ng .v{color:var(--ng)}
+.fb .a{margin-top:6px}
+.fb .e{margin-top:8px;font-size:15px}
+.fb .ref{margin-top:8px;font-size:13px;color:var(--mute)}
+.actions{display:flex;gap:8px;margin-top:16px}
+.actions .btn{flex:1}
+.score{font-size:44px;font-weight:700;line-height:1.1}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:left}
+td.r,th.r{text-align:right;white-space:nowrap}
+.rev{margin-top:10px}
+.rev .q{font-weight:600;font-size:15px}
+.rev .a{font-size:14px;margin-top:4px}
+.rev .e{font-size:13px;color:var(--mute);margin-top:4px}
+.mark{margin-left:4px;font-weight:700}
+.mark.ok{color:var(--ok)}.mark.ng{color:var(--ng)}
+.link{background:none;border:0;color:var(--acc);padding:0;text-decoration:underline;font-size:14px}
+.empty{text-align:center;padding:24px 0;color:var(--mute)}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:18px;max-width:min(420px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+.foot{margin-top:28px;font-size:12px;color:var(--mute)}
+@media (max-width:400px){.modes{grid-template-columns:1fr}}
+</style>
+
+<main id="app"><p class="mute">読み込み中…</p></main>
+
+<dialog id="dlg"><div id="dlgBody"></div></dialog>
+
+<script>
+(()=>{
+const $=(s,r=document)=>r.querySelector(s);
+const app=$('#app');
+const TESTS_META=[
+  {id:'t1',name:'第1回',range:'総論1〜4',date:'2026-12-07'},
+  {id:'t2',name:'第2回',range:'各論1〜4',date:null},
+  {id:'t3',name:'第3回',range:'各論5〜8',date:null},
+];
+let DATA=null, QMAP={};
+const store={
+  get(k,d){try{const v=localStorage.getItem('jinso_'+k);return v?JSON.parse(v):d}catch(e){return d}},
+  set(k,v){try{localStorage.setItem('jinso_'+k,JSON.stringify(v))}catch(e){}}
+};
+let hist=store.get('hist',{});        // id -> {c,w,last}
+let filter=store.get('filter','both');// past | new | both
+let curTest=store.get('test','t1');
+let openSec=store.get('open',{});
+let state=null;
+
+function h(tag,attrs,...kids){
+  const e=document.createElement(tag);
+  if(attrs)for(const[k,v]of Object.entries(attrs)){
+    if(v==null||v===false)continue;
+    if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?'':v);
+  }
+  for(const c of kids.flat()){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)))}
+  return e;
+}
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const secOf=u=>'総論'+u.split('-')[0];
+function unitName(u){for(const t of DATA.tests)for(const s of t.sections)for(const x of s.units)if(x.id===u)return x.name;return ''}
+function testData(){return DATA.tests.find(t=>t.id===curTest)}
+function pool(pred){return DATA.questions.filter(q=>(filter==='both'||q.src===filter)&&pred(q))}
+function inTest(q){const t=testData();return t&&t.sections.some(s=>s.units.some(u=>u.id===q.unit))}
+function isWeak(q){const r=hist[q.id];return r&&r.last===0}
+function stats(qs){let done=0,ok=0;for(const q of qs){const r=hist[q.id];if(r){done++;if(r.last===1)ok++}}return{n:qs.length,done,ok}}
+function daysLeft(d){if(!d)return null;const t=new Date(d+'T00:00:00+09:00');return Math.ceil((t-Date.now())/864e5)}
+function isMulti(q){return q.type==='choice'&&(q.ans.length>1||/すべて|全て|２つ|2つ|二つ/.test(q.q))}
+
+/* ---------- home ---------- */
+function renderHome(){
+  state=null;app.replaceChildren();
+  const tm=TESTS_META.find(t=>t.id===curTest);
+  app.append(h('h1',null,'人体構造総論 クイズ'),
+    h('p',{class:'mute'},'過去問（エクセル）＋スライドから作った新規問題'));
+  const tabs=h('div',{class:'tabs',role:'group','aria-label':'小テスト'});
+  for(const t of TESTS_META){
+    tabs.append(h('button',{'aria-pressed':String(t.id===curTest),onclick:()=>{curTest=t.id;store.set('test',curTest);renderHome()}},`${t.name}（${t.range}）`));
+  }
+  app.append(tabs);
+  const td=testData();
+  if(!td){
+    app.append(h('div',{class:'card',style:'margin-top:16px'},h('p',null,`${tm.name}（${tm.range}）は準備中です。`),h('p',{class:'mute'},'第1回の範囲を優先して作成しています。')));
+    return;
+  }
+  const dl=daysLeft(tm.date);
+  const all=pool(inTest);
+  const st=stats(all);
+  const weak=all.filter(isWeak);
+  app.append(h('div',{class:'card',style:'margin-top:14px'},
+    h('div',{class:'row',style:'justify-content:space-between'},
+      h('span',{class:'mute'},`${tm.name} 小テスト ${tm.date.slice(5).replace('-','/')}`),
+      h('span',{class:'mute num'},`正解 ${st.ok} / ${st.n}問`)),
+    h('div',{class:'count'},dl>0?[h('span',{class:'mute'},'あと'),h('b',{class:'num'},dl),h('span',null,'日')]:dl===0?h('b',null,'今日が本番'):h('b',{style:'font-size:20px'},'終了')),
+    h('div',{class:'bar'},h('i',{style:`width:${st.n?st.ok/st.n*100:0}%`}))
+  ));
+  // filter
+  const seg=h('div',{class:'seg',role:'group','aria-label':'出題範囲'});
+  for(const[k,l]of[['both','両方'],['past','過去問のみ'],['new','新規のみ']])
+    seg.append(h('button',{'aria-pressed':String(filter===k),onclick:()=>{filter=k;store.set('filter',k);renderHome()}},l));
+  app.append(h('h2',null,'出題する問題'),seg);
+  // modes
+  app.append(h('h2',null,'モード'),h('div',{class:'modes'},
+    h('button',{class:'mode main',onclick:()=>askMock(all)},h('strong',null,'小テスト模試（4セクション）'),h('span',null,`総論1〜4から出題・最後にセクション別の成績`)),
+    h('button',{class:'mode',onclick:()=>weak.length&&start(shuffle(weak),'苦手復習'),disabled:!weak.length},h('strong',null,'苦手復習'),h('span',null,weak.length?`前回まちがえた ${weak.length}問`:'まだありません')),
+    h('button',{class:'mode',onclick:()=>{const u=all.filter(q=>!hist[q.id]);u.length&&start(shuffle(u).slice(0,20),'未回答から20問')},disabled:!all.some(q=>!hist[q.id])},h('strong',null,'未回答から'),h('span',null,`まだ解いていない ${all.filter(q=>!hist[q.id]).length}問`))
+  ));
+  // sections
+  app.append(h('h2',null,'セクション別'),h('p',{class:'mute',style:'margin-bottom:4px'},'セクション名をタップで項目を表示。項目ごとにも解けます。'));
+  for(const s of td.sections){
+    const qs=pool(q=>secOf(q.unit)===s.id);const ss=stats(qs);
+    const open=!!openSec[s.id];
+    const card=h('div',{class:'card sec'});
+    card.append(h('button',{class:'sec-head','aria-expanded':String(open),onclick:()=>{openSec[s.id]=!open;store.set('open',openSec);renderHome()}},
+      h('span',{class:'t'},`${s.id}`),
+      h('span',{class:'mute num'},`${ss.ok}/${ss.n}`),
+      h('span',{class:'mute','aria-hidden':'true'},open?'▲':'▼')));
+    card.append(h('p',{class:'mute',style:'font-size:13px'},s.units.map(u=>u.name.replace(/（.*?）/,'')).join('・')));
+    card.append(h('div',{class:'bar'},h('i',{style:`width:${ss.n?ss.ok/ss.n*100:0}%`})));
+    card.append(h('div',{class:'row',style:'margin-top:10px'},
+      h('button',{class:'btn primary',style:'flex:1',onclick:()=>start(shuffle(qs),s.id),disabled:!qs.length},`${s.id}を全部解く（${qs.length}問）`),
+      h('button',{class:'btn',onclick:()=>showList(qs,s.id)},'一覧')));
+    if(open){
+      const ul=h('div',{class:'units'});
+      for(const u of s.units){
+        const uq=qs.filter(q=>q.unit===u.id);const us=stats(uq);
+        const np=uq.filter(q=>q.src==='past').length;
+        ul.append(h('div',{class:'unit'},
+          h('span',{class:'n'},`${u.id} ${u.name}`),
+          h('span',{class:'s num'},`${us.ok}/${uq.length}`+(np?` ・過${np}`:'')),
+          h('button',{class:'mini',onclick:()=>start(shuffle(uq),`${u.id} ${u.name}`),disabled:!uq.length},'解く'),
+          h('button',{class:'mini',onclick:()=>showList(uq,`${u.id} ${u.name}`),disabled:!uq.length},'一覧')));
+      }
+      card.append(ul);
+    }
+    app.append(card);
+  }
+  app.append(h('div',{class:'row',style:'margin-top:20px'},
+    h('button',{class:'link',onclick:resetConfirm},'成績をリセット')),
+    h('p',{class:'foot'},'「過去問」バッジは配布されたクイズまとめ（ラベルは元のまま）、「新規」はスライド本文から作成した問題です。画像が必要な過去問と解答の無い問題は除いています。スライドの図は含めていません。'));
+}
+
+function askMock(all){
+  const n=all.length;
+  const body=h('div',null,
+    h('p',{style:'font-weight:600;margin-bottom:8px'},'小テスト模試'),
+    h('p',{class:'mute',style:'margin-bottom:14px'},'総論1〜4の各セクションから同じ数ずつ出題します。'),
+    h('div',{style:'display:grid;gap:8px'},
+      ...[[5,'20問（各5問）'],[10,'40問（各10問）'],[0,`全問（${n}問）`]].map(([k,l])=>h('button',{class:'btn'+(k===10?' primary':''),onclick:()=>{$('#dlg').close();mock(all,k)}},l)),
+      h('button',{class:'btn',onclick:()=>$('#dlg').close()},'やめる')));
+  $('#dlgBody').replaceChildren(body);$('#dlg').showModal();
+}
+function mock(all,per){
+  const td=testData();let qs=[];
+  for(const s of td.sections){let sq=shuffle(all.filter(q=>secOf(q.unit)===s.id));if(per)sq=sq.slice(0,per);qs=qs.concat(sq)}
+  start(per?qs:shuffle(qs),'小テスト模試',true);
+}
+function resetConfirm(){
+  const body=h('div',null,h('p',{style:'margin-bottom:14px'},'これまでの正誤記録をすべて消しますか？'),
+    h('div',{class:'row'},h('button',{class:'btn',style:'flex:1',onclick:()=>$('#dlg').close()},'やめる'),
+      h('button',{class:'btn primary',style:'flex:1',onclick:()=>{hist={};store.set('hist',hist);$('#dlg').close();renderHome()}},'消す')));
+  $('#dlgBody').replaceChildren(body);$('#dlg').showModal();
+}
+
+/* ---------- list (study) ---------- */
+function answerText(q){return q.type==='text'?q.shown:q.ans.map(i=>q.opts[i]).join(' / ')}
+function showList(qs,title){
+  state=null;app.replaceChildren();window.scrollTo(0,0);
+  app.append(h('div',{class:'qtop'},h('button',{class:'link',onclick:renderHome},'← もどる'),h('span',{class:'sp'})),
+    h('h1',{style:'margin-top:10px'},title),h('p',{class:'mute'},`${qs.length}問・答えと解説の一覧`));
+  for(const q of qs){
+    const r=hist[q.id];
+    app.append(h('div',{class:'card rev'},
+      h('div',{class:'row'},badge(q),h('span',{class:'mute',style:'font-size:12px'},`${q.unit} ${unitName(q.unit)}`),r?h('span',{class:'mark '+(r.last?'ok':'ng')},r.last?'○':'×'):null),
+      h('p',{class:'q',style:'margin-top:6px'},q.q),
+      h('p',{class:'a'},'答え：',h('b',null,answerText(q))),
+      q.exp?h('p',{class:'e'},q.exp):null,
+      h('p',{class:'e'},`スライド p.${q.page}`)));
+  }
+  app.append(h('div',{class:'actions'},h('button',{class:'btn primary',onclick:()=>start(shuffle(qs),title)},'この範囲を解く')));
+}
+function badge(q){return q.src==='past'?h('span',{class:'badge b-past'},'過去問 '+q.id):h('span',{class:'badge b-new'},'新規')}
+
+/* ---------- quiz ---------- */
+function start(qs,title,isMock=false){
+  if(!qs.length)return;
+  state={qs:qs.map(q=>({q,order:q.type==='choice'?shuffle(q.opts.map((_,i)=>i)):null})),i:0,title,isMock,res:[]};
+  renderQ();
+}
+function renderQ(){
+  const s=state,it=s.qs[s.i],q=it.q;
+  app.replaceChildren();window.scrollTo(0,0);
+  app.append(h('div',{class:'qtop'},
+    h('button',{class:'link',onclick:()=>s.res.length?finish():renderHome()},s.res.length?'ここで終了':'← もどる'),
+    h('span',{class:'sp'}),h('span',{class:'num'},`${s.i+1} / ${s.qs.length}`)),
+    h('div',{class:'prog'},h('i',{style:`width:${s.i/s.qs.length*100}%`})),
+    h('div',{class:'row'},badge(q),h('span',{class:'mute',style:'font-size:12px'},`${q.unit} ${unitName(q.unit)}`)),
+    h('p',{class:'qtext'},q.q));
+  const multi=isMulti(q);
+  const fbBox=h('div');
+  if(q.type==='text'){
+    app.append(h('p',{class:'hint'},'答えを入力（数字だけでもOK）'));
+    const inp=h('input',{type:'text',inputmode:'text',autocomplete:'off','aria-label':'答え'});
+    const go=h('button',{class:'btn primary'},'答え合わせ');
+    const submit=()=>{if(it.done)return;const v=norm(inp.value);if(!v)return;const ok=q.accept.some(a=>norm(a)===v);inp.disabled=true;go.disabled=true;judge(ok,fbBox,inp.value)};
+    go.onclick=submit;inp.addEventListener('keydown',e=>{if(e.key==='Enter')submit()});
+    app.append(inp,h('div',{class:'actions'},go),fbBox);setTimeout(()=>inp.focus(),50);
+    return;
+  }
+  if(multi)app.append(h('p',{class:'hint'},'複数選択（当てはまるものをすべて選んで「決定」）'));
+  else app.append(h('div',{style:'height:8px'}));
+  const sel=new Set();const box=h('div',{class:'opts'});const btns=[];
+  it.order.forEach((oi,k)=>{
+    const b=h('button',{class:'opt'+(multi?' multi':''),'aria-pressed':'false'},h('span',{class:'k'},String(k+1)),h('span',null,q.opts[oi]));
+    b.dataset.oi=oi;
+    b.onclick=()=>{if(it.done)return;
+      if(multi){sel.has(oi)?sel.delete(oi):sel.add(oi);b.setAttribute('aria-pressed',String(sel.has(oi)));dec.disabled=!sel.size}
+      else{sel.clear();sel.add(oi);grade()}};
+    btns.push(b);box.append(b);
+  });
+  const dec=h('button',{class:'btn primary',disabled:true,onclick:()=>grade()},'決定');
+  function grade(){
+    if(it.done)return;
+    const ans=new Set(q.ans);const ok=sel.size===ans.size&&[...sel].every(x=>ans.has(x));
+    for(const b of btns){const oi=+b.dataset.oi;b.disabled=true;b.setAttribute('aria-pressed','false');
+      if(ans.has(oi))b.classList.add('right');else if(sel.has(oi))b.classList.add('wrong')}
+    if(multi)dec.hidden=true;
+    judge(ok,fbBox,[...sel].map(i=>q.opts[i]).join(' / '));
+  }
+  app.append(box);
+  if(multi)app.append(h('div',{class:'actions'},dec));
+  app.append(fbBox);
+}
+function norm(s){return String(s).normalize('NFKC').replace(/\s+/g,'').toLowerCase()}
+function judge(ok,box,given){
+  const s=state,it=s.qs[s.i],q=it.q;it.done=true;
+  const r=hist[q.id]||{c:0,w:0};ok?r.c++:r.w++;r.last=ok?1:0;hist[q.id]=r;store.set('hist',hist);
+  s.res.push({q,ok,given});
+  const last=s.i===s.qs.length-1;
+  box.replaceChildren(h('div',{class:'fb '+(ok?'ok':'ng')},
+    h('p',{class:'v'},ok?'正解':'不正解'),
+    (!ok||q.type==='text')?h('p',{class:'a'},'正解：',h('b',null,answerText(q))):null,
+    q.exp?h('p',{class:'e'},q.exp):null,
+    h('p',{class:'ref'},`スライド p.${q.page}（${q.unit} ${unitName(q.unit)}）`)),
+    h('div',{class:'actions'},h('button',{class:'btn primary',onclick:()=>{if(last)finish();else{s.i++;renderQ()}}},last?'結果を見る':'次へ')));
+  box.querySelector('.actions .btn').focus({preventScroll:true});
+  box.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
+/* ---------- result ---------- */
+function finish(){
+  const s=state;app.replaceChildren();window.scrollTo(0,0);
+  const n=s.res.length,ok=s.res.filter(r=>r.ok).length;
+  app.append(h('div',{class:'qtop'},h('button',{class:'link',onclick:renderHome},'← ホーム'),h('span',{class:'sp'})),
+    h('h1',{style:'margin-top:10px'},s.title+' の結果'),
+    h('div',{class:'card',style:'margin-top:12px'},
+      h('p',{class:'score num'},`${n?Math.round(ok/n*100):0}%`),
+      h('p',{class:'mute num'},`${ok} / ${n}問 正解`)));
+  // breakdown
+  const by={};for(const r of s.res){const k=s.isMock?secOf(r.q.unit):r.q.unit;(by[k]=by[k]||{n:0,ok:0}).n++;if(r.ok)by[k].ok++}
+  const keys=Object.keys(by).sort((a,b)=>a.localeCompare(b,"ja",{numeric:true}));
+  if(keys.length>1){
+    const tb=h('table',null,h('tr',null,h('th',null,s.isMock?'セクション':'項目'),h('th',{class:'r'},'正解'),h('th',{class:'r'},'正答率')));
+    for(const k of keys)tb.append(h('tr',null,h('td',null,s.isMock?k:`${k} ${unitName(k)}`),h('td',{class:'r num'},`${by[k].ok}/${by[k].n}`),h('td',{class:'r num'},`${Math.round(by[k].ok/by[k].n*100)}%`)));
+    app.append(h('h2',null,'内訳'),h('div',{class:'card'},tb));
+  }
+  const wrong=s.res.filter(r=>!r.ok);
+  app.append(h('div',{class:'actions'},
+    h('button',{class:'btn primary',disabled:!wrong.length,onclick:()=>start(shuffle(wrong.map(r=>r.q)),'まちがえた問題')},`まちがえた${wrong.length}問を解き直す`),
+    h('button',{class:'btn',onclick:renderHome},'ホーム')));
+  if(wrong.length){
+    app.append(h('h2',null,'まちがえた問題'));
+    for(const r of wrong){const q=r.q;
+      app.append(h('div',{class:'card rev'},
+        h('div',{class:'row'},badge(q),h('span',{class:'mute',style:'font-size:12px'},`${q.unit} ${unitName(q.unit)}`)),
+        h('p',{class:'q',style:'margin-top:6px'},q.q),
+        h('p',{class:'a'},'あなた：',r.given||'（未回答）'),
+        h('p',{class:'a'},'正解：',h('b',null,answerText(q))),
+        q.exp?h('p',{class:'e'},q.exp):null,
+        h('p',{class:'e'},`スライド p.${q.page}`)));
+    }
+  }
+}
+
+fetch('data.json').then(r=>r.json()).then(d=>{DATA=d;renderHome()}).catch(()=>{app.replaceChildren(h('p',null,'問題データを読み込めませんでした。ページを再読み込みしてください。'))});
+})();
+</script>
