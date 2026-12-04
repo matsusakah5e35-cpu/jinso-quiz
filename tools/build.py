@@ -44,3 +44,18 @@ out=dict(tests=[dict(id="t1",name="第1回 小テスト",date="2026-12-07",pdf="
 json.dump(out,open('data.json','w'),ensure_ascii=False,separators=(',',':'))
 print(len(qs),sum(q['src']=='past' for q in qs),'skipped',skipped)
 import os;print(os.path.getsize('data.json'))
+# ---- 解説の統合 ----
+import importlib
+EXP={}
+for m in ['expl_s1','expl_s2p','expl_s2n','expl_s34']:
+  EXP.update(importlib.import_module(m).EXP)
+miss=[];bad=[]
+for q in qs:
+  e=EXP.get(q['id'])
+  if not e: miss.append(q['id']);continue
+  if e[0]: q['exp']=e[0]
+  if q['type']=='choice':
+    if len(e[1])!=len(q['opts']): bad.append((q['id'],len(e[1]),len(q['opts'])));continue
+    q['why']=e[1]
+json.dump(out,open('data.json','w'),ensure_ascii=False,separators=(',',':'))
+print('missing',miss);print('bad',bad);print(os.path.getsize('data.json'))

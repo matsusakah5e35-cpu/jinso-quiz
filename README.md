@@ -28,6 +28,8 @@ python3 tools/build.py                          # → data.json
 
 新規問題は `tools/new_souron.py` に `(項目, 問題文, 選択肢, 正解番号(1始まり), 解説, スライドページ)` で追加する。
 
+解説は `tools/expl_*.py` に `id: (全体の解説 or None, [選択肢ごとの説明（元の選択肢の順）])` で書く。
+
 ## 注意
 
 過去問を含むため、リポジトリは Private のままにしておくこと。

@@ -112,6 +112,17 @@ td.r,th.r{text-align:right;white-space:nowrap}
 .empty{text-align:center;padding:24px 0;color:var(--mute)}
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:18px;max-width:min(420px,92vw)}
 dialog::backdrop{background:rgba(0,0,0,.4)}
+.why{list-style:none;margin:12px 0 0;padding:0;border-top:1px solid var(--line)}
+.why li{display:grid;grid-template-columns:22px 1fr;gap:2px 8px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.why li:last-child{border-bottom:0}
+.why .m{font-weight:700;text-align:center}
+.why .m.ok{color:var(--ok)}.why .m.ng{color:var(--mute)}
+.why .o{font-weight:600}
+.why .you{font-size:11px;font-weight:600;color:var(--acc);border:1px solid var(--acc);border-radius:4px;padding:0 4px;margin-left:6px;white-space:nowrap}
+.why .n{grid-column:2;color:var(--mute)}
+.rvnote{margin-top:8px;font-size:13px;font-weight:600;color:var(--acc)}
+.mode.due{border-color:var(--ng)}
+.mode.due span{color:var(--ng)}
 .foot{margin-top:28px;font-size:12px;color:var(--mute)}
 @media (max-width:400px){.modes{grid-template-columns:1fr}}
 </style>
@@ -155,7 +166,10 @@ function unitName(u){for(const t of DATA.tests)for(const s of t.sections)for(con
 function testData(){return DATA.tests.find(t=>t.id===curTest)}
 function pool(pred){return DATA.questions.filter(q=>(filter==='both'||q.src===filter)&&pred(q))}
 function inTest(q){const t=testData();return t&&t.sections.some(s=>s.units.some(u=>u.id===q.unit))}
-function isWeak(q){const r=hist[q.id];return r&&r.last===0}
+const GRAD=2; // 復習モードで続けて正解すると卒業する回数
+function streak(r){return r.s!=null?r.s:(r.last?1:0)}
+function inReview(q){const r=hist[q.id];return !!r&&r.w>0&&streak(r)<GRAD}
+function reviewPool(){return DATA.questions.filter(q=>inTest(q)&&inReview(q))}
 function stats(qs){let done=0,ok=0;for(const q of qs){const r=hist[q.id];if(r){done++;if(r.last===1)ok++}}return{n:qs.length,done,ok}}
 function daysLeft(d){if(!d)return null;const t=new Date(d+'T00:00:00+09:00');return Math.ceil((t-Date.now())/864e5)}
 function isMulti(q){return q.type==='choice'&&(q.ans.length>1||/すべて|全て|２つ|2つ|二つ/.test(q.q))}
@@ -179,7 +193,7 @@ function renderHome(){
   const dl=daysLeft(tm.date);
   const all=pool(inTest);
   const st=stats(all);
-  const weak=all.filter(isWeak);
+  const rv=reviewPool();
   app.append(h('div',{class:'card',style:'margin-top:14px'},
     h('div',{class:'row',style:'justify-content:space-between'},
       h('span',{class:'mute'},`${tm.name} 小テスト ${tm.date.slice(5).replace('-','/')}`),
@@ -195,7 +209,7 @@ function renderHome(){
   // modes
   app.append(h('h2',null,'モード'),h('div',{class:'modes'},
     h('button',{class:'mode main',onclick:()=>askMock(all)},h('strong',null,'小テスト模試（4セクション）'),h('span',null,`総論1〜4から出題・最後にセクション別の成績`)),
-    h('button',{class:'mode',onclick:()=>weak.length&&start(shuffle(weak),'苦手復習'),disabled:!weak.length},h('strong',null,'苦手復習'),h('span',null,weak.length?`前回まちがえた ${weak.length}問`:'まだありません')),
+    h('button',{class:'mode'+(rv.length?' due':''),onclick:showReview},h('strong',null,'復習モード'),h('span',null,rv.length?`まちがえた問題 ${rv.length}問`:'まちがえた問題がここにたまります')),
     h('button',{class:'mode',onclick:()=>{const u=all.filter(q=>!hist[q.id]);u.length&&start(shuffle(u).slice(0,20),'未回答から20問')},disabled:!all.some(q=>!hist[q.id])},h('strong',null,'未回答から'),h('span',null,`まだ解いていない ${all.filter(q=>!hist[q.id]).length}問`))
   ));
   // sections
@@ -257,6 +271,34 @@ function resetConfirm(){
 
 /* ---------- list (study) ---------- */
 function answerText(q){return q.type==='text'?q.shown:q.ans.map(i=>q.opts[i]).join(' / ')}
+function openWhy(q){
+  if(q.type!=='choice'||!q.why)return null;
+  let shown=false;const box=h('div');
+  const b=h('button',{class:'link',style:'margin-top:6px','aria-expanded':'false'},'選択肢ごとの解説を見る');
+  b.onclick=()=>{shown=!shown;b.setAttribute('aria-expanded',String(shown));b.textContent=shown?'選択肢ごとの解説を閉じる':'選択肢ごとの解説を見る';box.replaceChildren(shown?whyList(q):'')};
+  return h('div',null,b,box);
+}
+function showReview(){
+  state=null;app.replaceChildren();window.scrollTo(0,0);
+  const rv=reviewPool();
+  app.append(h('div',{class:'qtop'},h('button',{class:'link',onclick:renderHome},'← もどる'),h('span',{class:'sp'})),
+    h('h1',{style:'margin-top:10px'},'復習モード'),
+    h('p',{class:'mute'},`まちがえた問題がたまります。${GRAD}回続けて正解すると卒業してリストから消えます。`));
+  if(!rv.length){app.append(h('div',{class:'card',style:'margin-top:14px'},h('p',{class:'empty'},'復習する問題はありません。')));return}
+  const byWrong=rv.slice().sort((a,b)=>hist[b.id].w-hist[a.id].w);
+  app.append(h('div',{class:'card',style:'margin-top:14px'},
+    h('p',null,h('b',{class:'num',style:'font-size:28px'},rv.length),' 問'),
+    h('div',{class:'actions'},
+      h('button',{class:'btn primary',onclick:()=>start(shuffle(rv),'復習モード')},'全部解く'),
+      h('button',{class:'btn',onclick:()=>showList(byWrong,'復習リスト')},'一覧'))));
+  const td=testData();
+  const tb=h('table',null,h('tr',null,h('th',null,'セクション'),h('th',{class:'r'},'問題数'),h('th',null,'')));
+  for(const s of td.sections){const sq=rv.filter(q=>secOf(q.unit)===s.id);
+    tb.append(h('tr',null,h('td',null,s.id),h('td',{class:'r num'},sq.length),h('td',{class:'r'},h('button',{class:'mini',disabled:!sq.length,onclick:()=>start(shuffle(sq),s.id+' の復習')},'解く'))))}
+  app.append(h('h2',null,'セクション別'),h('div',{class:'card'},tb));
+  const many=byWrong.filter(q=>hist[q.id].w>=2);
+  if(many.length)app.append(h('div',{class:'actions'},h('button',{class:'btn',onclick:()=>start(shuffle(many),'2回以上まちがえた問題')},`2回以上まちがえた ${many.length}問だけ解く`)));
+}
 function showList(qs,title){
   state=null;app.replaceChildren();window.scrollTo(0,0);
   app.append(h('div',{class:'qtop'},h('button',{class:'link',onclick:renderHome},'← もどる'),h('span',{class:'sp'})),
@@ -268,9 +310,21 @@ function showList(qs,title){
       h('p',{class:'q',style:'margin-top:6px'},q.q),
       h('p',{class:'a'},'答え：',h('b',null,answerText(q))),
       q.exp?h('p',{class:'e'},q.exp):null,
+      openWhy(q),
       h('p',{class:'e'},`スライド p.${q.page}`)));
   }
   app.append(h('div',{class:'actions'},h('button',{class:'btn primary',onclick:()=>start(shuffle(qs),title)},'この範囲を解く')));
+}
+function whyList(q,order,sel){
+  if(q.type!=='choice'||!q.why)return null;
+  const ans=new Set(q.ans);const ul=h('ul',{class:'why','aria-label':'選択肢ごとの解説'});
+  for(const oi of (order||q.opts.map((_,i)=>i))){
+    const c=ans.has(oi);
+    ul.append(h('li',null,h('span',{class:'m '+(c?'ok':'ng')},c?'○':'×'),
+      h('span',{class:'o'},q.opts[oi],sel&&sel.has(oi)?h('span',{class:'you'},'あなた'):null),
+      q.why[oi]?h('span',{class:'n'},q.why[oi]):null));
+  }
+  return ul;
 }
 function badge(q){return q.src==='past'?h('span',{class:'badge b-past'},'過去問 '+q.id):h('span',{class:'badge b-new'},'新規')}
 
@@ -318,22 +372,30 @@ function renderQ(){
     for(const b of btns){const oi=+b.dataset.oi;b.disabled=true;b.setAttribute('aria-pressed','false');
       if(ans.has(oi))b.classList.add('right');else if(sel.has(oi))b.classList.add('wrong')}
     if(multi)dec.hidden=true;
-    judge(ok,fbBox,[...sel].map(i=>q.opts[i]).join(' / '));
+    it.sel=new Set(sel);judge(ok,fbBox,[...sel].map(i=>q.opts[i]).join(' / '));
   }
   app.append(box);
   if(multi)app.append(h('div',{class:'actions'},dec));
   app.append(fbBox);
 }
 function norm(s){return String(s).normalize('NFKC').replace(/\s+/g,'').toLowerCase()}
+function rvNote(ok,wasRv,r){
+  if(!ok)return h('p',{class:'rvnote'},wasRv?'復習リストに残ります（あと'+GRAD+'回続けて正解で卒業）':'復習リストに追加しました');
+  if(!wasRv)return null;
+  const left=GRAD-r.s;
+  return h('p',{class:'rvnote'},left>0?`あと${left}回続けて正解で復習リストから卒業`:'復習リストから卒業しました');
+}
 function judge(ok,box,given){
   const s=state,it=s.qs[s.i],q=it.q;it.done=true;
-  const r=hist[q.id]||{c:0,w:0};ok?r.c++:r.w++;r.last=ok?1:0;hist[q.id]=r;store.set('hist',hist);
+  const r=hist[q.id]||{c:0,w:0};const wasRv=inReview(q);if(ok){r.c++;r.s=streak(r)+1}else{r.w++;r.s=0}r.last=ok?1:0;hist[q.id]=r;store.set('hist',hist);
   s.res.push({q,ok,given});
   const last=s.i===s.qs.length-1;
   box.replaceChildren(h('div',{class:'fb '+(ok?'ok':'ng')},
     h('p',{class:'v'},ok?'正解':'不正解'),
     (!ok||q.type==='text')?h('p',{class:'a'},'正解：',h('b',null,answerText(q))):null,
     q.exp?h('p',{class:'e'},q.exp):null,
+    whyList(q,it.order,it.sel),
+    rvNote(ok,wasRv,r),
     h('p',{class:'ref'},`スライド p.${q.page}（${q.unit} ${unitName(q.unit)}）`)),
     h('div',{class:'actions'},h('button',{class:'btn primary',onclick:()=>{if(last)finish();else{s.i++;renderQ()}}},last?'結果を見る':'次へ')));
   box.querySelector('.actions .btn').focus({preventScroll:true});
@@ -360,7 +422,7 @@ function finish(){
   const wrong=s.res.filter(r=>!r.ok);
   app.append(h('div',{class:'actions'},
     h('button',{class:'btn primary',disabled:!wrong.length,onclick:()=>start(shuffle(wrong.map(r=>r.q)),'まちがえた問題')},`まちがえた${wrong.length}問を解き直す`),
-    h('button',{class:'btn',onclick:renderHome},'ホーム')));
+    h('button',{class:'btn',onclick:showReview},'復習モードへ')));
   if(wrong.length){
     app.append(h('h2',null,'まちがえた問題'));
     for(const r of wrong){const q=r.q;
@@ -370,6 +432,7 @@ function finish(){
         h('p',{class:'a'},'あなた：',r.given||'（未回答）'),
         h('p',{class:'a'},'正解：',h('b',null,answerText(q))),
         q.exp?h('p',{class:'e'},q.exp):null,
+        openWhy(q),
         h('p',{class:'e'},`スライド p.${q.page}`)));
     }
   }
