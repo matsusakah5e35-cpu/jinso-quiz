@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>人総クイズ</title>
+<meta name="claude:search" content="人体構造総論・各論の小テスト対策クイズ。過去問と新規問題を、セクション別・項目別・模試・復習モードで解き、選択肢ごとの解説を読める。スマホ向けの1列のカード型画面。">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* plan: study tool for one med student, used on a phone between classes.
@@ -147,7 +148,8 @@ const store={
 };
 let hist=store.get('hist',{});        // id -> {c,w,last}
 let filter=store.get('filter','both');// past | new | both
-let curTest=store.get('test','t1');
+let curTest=store.get('test','t2');
+if(!store.get('seenT2',false)){curTest='t2';store.set('test','t2');store.set('seenT2',true)} // 第2回を追加したので一度だけ第2回を開く
 let openSec=store.get('open',{});
 let state=null;
 
@@ -161,7 +163,7 @@ function h(tag,attrs,...kids){
   return e;
 }
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
-const secOf=u=>'総論'+u.split('-')[0];
+const secOf=u=>u[0]==='各'?'各論'+u.slice(1).split('-')[0]:'総論'+u.split('-')[0];
 function unitName(u){for(const t of DATA.tests)for(const s of t.sections)for(const x of s.units)if(x.id===u)return x.name;return ''}
 function testData(){return DATA.tests.find(t=>t.id===curTest)}
 function pool(pred){return DATA.questions.filter(q=>(filter==='both'||q.src===filter)&&pred(q))}
@@ -187,7 +189,7 @@ function renderHome(){
   app.append(tabs);
   const td=testData();
   if(!td){
-    app.append(h('div',{class:'card',style:'margin-top:16px'},h('p',null,`${tm.name}（${tm.range}）は準備中です。`),h('p',{class:'mute'},'第1回の範囲を優先して作成しています。')));
+    app.append(h('div',{class:'card',style:'margin-top:16px'},h('p',null,`${tm.name}（${tm.range}）は準備中です。`),h('p',{class:'mute'},'範囲の順に作成しています。')));
     return;
   }
   const dl=daysLeft(tm.date);
@@ -196,9 +198,9 @@ function renderHome(){
   const rv=reviewPool();
   app.append(h('div',{class:'card',style:'margin-top:14px'},
     h('div',{class:'row',style:'justify-content:space-between'},
-      h('span',{class:'mute'},`${tm.name} 小テスト ${tm.date.slice(5).replace('-','/')}`),
+      h('span',{class:'mute'},`${tm.name} 小テスト ${tm.date?tm.date.slice(5).replace('-','/'):'（日程未定）'}`),
       h('span',{class:'mute num'},`正解 ${st.ok} / ${st.n}問`)),
-    h('div',{class:'count'},dl>0?[h('span',{class:'mute'},'あと'),h('b',{class:'num'},dl),h('span',null,'日')]:dl===0?h('b',null,'今日が本番'):h('b',{style:'font-size:20px'},'終了')),
+    h('div',{class:'count'},dl==null?h('span',{class:'mute'},'日程が決まったら残り日数を表示します'):dl>0?[h('span',{class:'mute'},'あと'),h('b',{class:'num'},dl),h('span',null,'日')]:dl===0?h('b',null,'今日が本番'):h('b',{style:'font-size:20px'},'終了')),
     h('div',{class:'bar'},h('i',{style:`width:${st.n?st.ok/st.n*100:0}%`}))
   ));
   // filter
@@ -208,7 +210,7 @@ function renderHome(){
   app.append(h('h2',null,'出題する問題'),seg);
   // modes
   app.append(h('h2',null,'モード'),h('div',{class:'modes'},
-    h('button',{class:'mode main',onclick:()=>askMock(all)},h('strong',null,'小テスト模試（4セクション）'),h('span',null,`総論1〜4から出題・最後にセクション別の成績`)),
+    h('button',{class:'mode main',onclick:()=>askMock(all)},h('strong',null,'小テスト模試（4セクション）'),h('span',null,`${tm.range}から出題・最後にセクション別の成績`)),
     h('button',{class:'mode'+(rv.length?' due':''),onclick:showReview},h('strong',null,'復習モード'),h('span',null,rv.length?`まちがえた問題 ${rv.length}問`:'まちがえた問題がここにたまります')),
     h('button',{class:'mode',onclick:()=>{const u=all.filter(q=>!hist[q.id]);u.length&&start(shuffle(u).slice(0,20),'未回答から20問')},disabled:!all.some(q=>!hist[q.id])},h('strong',null,'未回答から'),h('span',null,`まだ解いていない ${all.filter(q=>!hist[q.id]).length}問`))
   ));
@@ -244,14 +246,14 @@ function renderHome(){
   }
   app.append(h('div',{class:'row',style:'margin-top:20px'},
     h('button',{class:'link',onclick:resetConfirm},'成績をリセット')),
-    h('p',{class:'foot'},'「過去問」バッジは配布されたクイズまとめ（ラベルは元のまま）、「新規」はスライド本文から作成した問題です。画像が必要な過去問と解答の無い問題は除いています。スライドの図は含めていません。'));
+    h('p',{class:'foot'},'「過去問」バッジは配布されたクイズまとめ（ラベルは元のまま）、「新規」はスライド本文から作成した問題です。画像が必要な過去問と解答の無い問題は除いています。元の解答が明らかに誤っていた過去問は直し、解説にその旨を書いています。スライドの図は含めていません。'));
 }
 
 function askMock(all){
   const n=all.length;
   const body=h('div',null,
     h('p',{style:'font-weight:600;margin-bottom:8px'},'小テスト模試'),
-    h('p',{class:'mute',style:'margin-bottom:14px'},'総論1〜4の各セクションから同じ数ずつ出題します。'),
+    h('p',{class:'mute',style:'margin-bottom:14px'},`${TESTS_META.find(t=>t.id===curTest).range}の各セクションから同じ数ずつ出題します。`),
     h('div',{style:'display:grid;gap:8px'},
       ...[[5,'20問（各5問）'],[10,'40問（各10問）'],[0,`全問（${n}問）`]].map(([k,l])=>h('button',{class:'btn'+(k===10?' primary':''),onclick:()=>{$('#dlg').close();mock(all,k)}},l)),
       h('button',{class:'btn',onclick:()=>$('#dlg').close()},'やめる')));

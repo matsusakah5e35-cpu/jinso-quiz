@@ -57,5 +57,11 @@ for q in qs:
   if q['type']=='choice':
     if len(e[1])!=len(q['opts']): bad.append((q['id'],len(e[1]),len(q['opts'])));continue
     q['why']=e[1]
+# ---- 各論1〜4（第2回） ----
+import kakuron
+kq,ksec,kinfo=kakuron.build(raw)
+qs.extend(kq)
+out['tests'].append(dict(id="t2",name="第2回 小テスト",date=None,pdf="人体構造各論1～4原田先生追加後.pdf",sections=ksec))
+print('各論',kinfo)
 json.dump(out,open('data.json','w'),ensure_ascii=False,separators=(',',':'))
 print('missing',miss);print('bad',bad);print(os.path.getsize('data.json'))
