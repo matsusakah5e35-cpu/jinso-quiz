@@ -227,7 +227,8 @@ function renderHome(){
     card.append(h('p',{class:'mute',style:'font-size:13px'},s.units.map(u=>u.name.replace(/（.*?）/,'')).join('・')));
     card.append(h('div',{class:'bar'},h('i',{style:`width:${ss.n?ss.ok/ss.n*100:0}%`})));
     card.append(h('div',{class:'row',style:'margin-top:10px'},
-      h('button',{class:'btn primary',style:'flex:1',onclick:()=>start(shuffle(qs),s.id),disabled:!qs.length},`${s.id}を全部解く（${qs.length}問）`),
+      h('button',{class:'btn primary',style:'flex:1',onclick:()=>startSet(qs,s.id),disabled:!qs.length},qs.length>SET?`${SET}問ずつ解く`:`全部解く（${qs.length}問）`),
+      qs.length>SET?h('button',{class:'btn',onclick:()=>start(shuffle(qs),s.id)},`全${qs.length}問`):null,
       h('button',{class:'btn',onclick:()=>showList(qs,s.id)},'一覧')));
     if(open){
       const ul=h('div',{class:'units'});
@@ -237,7 +238,7 @@ function renderHome(){
         ul.append(h('div',{class:'unit'},
           h('span',{class:'n'},`${u.id} ${u.name}`),
           h('span',{class:'s num'},`${us.ok}/${uq.length}`+(np?` ・過${np}`:'')),
-          h('button',{class:'mini',onclick:()=>start(shuffle(uq),`${u.id} ${u.name}`),disabled:!uq.length},'解く'),
+          h('button',{class:'mini',onclick:()=>startSet(uq,`${u.id} ${u.name}`),disabled:!uq.length},'解く'),
           h('button',{class:'mini',onclick:()=>showList(uq,`${u.id} ${u.name}`),disabled:!uq.length},'一覧')));
       }
       card.append(ul);
@@ -291,15 +292,16 @@ function showReview(){
   app.append(h('div',{class:'card',style:'margin-top:14px'},
     h('p',null,h('b',{class:'num',style:'font-size:28px'},rv.length),' 問'),
     h('div',{class:'actions'},
-      h('button',{class:'btn primary',onclick:()=>start(shuffle(rv),'復習モード')},'全部解く'),
+      h('button',{class:'btn primary',onclick:()=>startSet(rv,'復習モード')},rv.length>SET?`${SET}問ずつ解く`:'全部解く'),
+      rv.length>SET?h('button',{class:'btn',onclick:()=>start(shuffle(rv),'復習モード')},`全${rv.length}問`):null,
       h('button',{class:'btn',onclick:()=>showList(byWrong,'復習リスト')},'一覧'))));
   const td=testData();
   const tb=h('table',null,h('tr',null,h('th',null,'セクション'),h('th',{class:'r'},'問題数'),h('th',null,'')));
   for(const s of td.sections){const sq=rv.filter(q=>secOf(q.unit)===s.id);
-    tb.append(h('tr',null,h('td',null,s.id),h('td',{class:'r num'},sq.length),h('td',{class:'r'},h('button',{class:'mini',disabled:!sq.length,onclick:()=>start(shuffle(sq),s.id+' の復習')},'解く'))))}
+    tb.append(h('tr',null,h('td',null,s.id),h('td',{class:'r num'},sq.length),h('td',{class:'r'},h('button',{class:'mini',disabled:!sq.length,onclick:()=>startSet(sq,s.id+' の復習')},'解く'))))}
   app.append(h('h2',null,'セクション別'),h('div',{class:'card'},tb));
   const many=byWrong.filter(q=>hist[q.id].w>=2);
-  if(many.length)app.append(h('div',{class:'actions'},h('button',{class:'btn',onclick:()=>start(shuffle(many),'2回以上まちがえた問題')},`2回以上まちがえた ${many.length}問だけ解く`)));
+  if(many.length)app.append(h('div',{class:'actions'},h('button',{class:'btn',onclick:()=>startSet(many,'2回以上まちがえた問題')},`2回以上まちがえた ${many.length}問だけ解く`)));
 }
 function showList(qs,title){
   state=null;app.replaceChildren();window.scrollTo(0,0);
@@ -315,7 +317,7 @@ function showList(qs,title){
       openWhy(q),
       h('p',{class:'e'},`スライド p.${q.page}`)));
   }
-  app.append(h('div',{class:'actions'},h('button',{class:'btn primary',onclick:()=>start(shuffle(qs),title)},'この範囲を解く')));
+  app.append(h('div',{class:'actions'},h('button',{class:'btn primary',onclick:()=>startSet(qs,title)},qs.length>SET?`この範囲から${SET}問解く`:'この範囲を解く')));
 }
 function whyList(q,order,sel){
   if(q.type!=='choice'||!q.why)return null;
@@ -331,9 +333,13 @@ function whyList(q,order,sel){
 function badge(q){return q.src==='past'?h('span',{class:'badge b-past'},'過去問 '+q.id):h('span',{class:'badge b-new'},'新規')}
 
 /* ---------- quiz ---------- */
-function start(qs,title,isMock=false){
+const SET=20; // 「20問ずつ」の1回分
+// 範囲から20問：未回答→前回まちがえた→前回正解の順に優先（同じ中ではランダム）
+function pick(qs){const rank=q=>{const r=hist[q.id];return !r?0:r.last?2:1};return shuffle(qs).sort((a,b)=>rank(a)-rank(b)).slice(0,SET)}
+function startSet(qs,title){if(!qs.length)return;if(qs.length<=SET){start(shuffle(qs),title);return}start(pick(qs),title,false,qs)}
+function start(qs,title,isMock=false,pool=null){
   if(!qs.length)return;
-  state={qs:qs.map(q=>({q,order:q.type==='choice'?shuffle(q.opts.map((_,i)=>i)):null})),i:0,title,isMock,res:[]};
+  state={pool,qs:qs.map(q=>({q,order:q.type==='choice'?shuffle(q.opts.map((_,i)=>i)):null})),i:0,title,isMock,res:[]};
   renderQ();
 }
 function renderQ(){
@@ -424,6 +430,7 @@ function finish(){
   const wrong=s.res.filter(r=>!r.ok);
   app.append(h('div',{class:'actions'},
     h('button',{class:'btn primary',disabled:!wrong.length,onclick:()=>start(shuffle(wrong.map(r=>r.q)),'まちがえた問題')},`まちがえた${wrong.length}問を解き直す`),
+    s.pool?h('button',{class:'btn primary',onclick:()=>startSet(/復習|まちがえた/.test(s.title)?s.pool.filter(inReview):s.pool,s.title)},`続けて次の${SET}問`):null,
     h('button',{class:'btn',onclick:showReview},'復習モードへ')));
   if(wrong.length){
     app.append(h('h2',null,'まちがえた問題'));
