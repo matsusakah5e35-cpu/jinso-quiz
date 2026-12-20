@@ -59,8 +59,12 @@ for q in qs:
     q['why']=e[1]
 # ---- 各論1〜4（第2回） ----
 import kakuron
-kq,ksec,kinfo=kakuron.build(raw)
-qs.extend(kq)
+kq,ksec,kinfo=kakuron.build(raw)   # 以前の各論（エクセル過去問＋新規）。いまは解説の流用元としてだけ使う
+sys.path.insert(0,'tools/pool')
+import build_pool
+pq,pinfo=build_pool.build(kq,kakuron.START)   # 小テストの出題プール（CSV）全問
+qs.extend(pq)
+kinfo=dict(pool=pinfo['total'],skipped=pinfo['skipped'],nowhy=pinfo['nowhy'])
 out['tests'].append(dict(id="t2",name="第2回 小テスト",date=None,pdf="人体構造各論1～4原田先生追加後.pdf",sections=ksec))
 print('各論',kinfo)
 json.dump(out,open('data.json','w'),ensure_ascii=False,separators=(',',':'))
