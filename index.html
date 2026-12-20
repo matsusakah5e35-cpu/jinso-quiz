@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>人総クイズ</title>
+<meta name="claude:search" content="人体構造総論・各論の小テスト対策クイズ。過去問と新規問題を、セクション別・項目別・模試・復習モードで解き、選択肢ごとの解説を読める。スマホ向けの1列のカード型画面。">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* plan: study tool for one med student, used on a phone between classes.
@@ -106,6 +107,7 @@ td.r,th.r{text-align:right;white-space:nowrap}
 .rev .q{font-weight:600;font-size:15px}
 .rev .a{font-size:14px;margin-top:4px}
 .rev .e{font-size:13px;color:var(--mute);margin-top:4px}
+.note{margin-top:8px;padding:8px 10px;border-radius:8px;background:light-dark(#fff6e0,#3a3020);font-size:13px;line-height:1.55;white-space:pre-line}
 .mark{margin-left:4px;font-weight:700}
 .mark.ok{color:var(--ok)}.mark.ng{color:var(--ng)}
 .link{background:none;border:0;color:var(--acc);padding:0;text-decoration:underline;font-size:14px}
@@ -147,7 +149,8 @@ const store={
 };
 let hist=store.get('hist',{});        // id -> {c,w,last}
 let filter=store.get('filter','both');// past | new | both
-let curTest=store.get('test','t1');
+let curTest=store.get('test','t2');
+if(!store.get('seenT2',false)){curTest='t2';store.set('test','t2');store.set('seenT2',true)} // 第2回を追加したので一度だけ第2回を開く
 let openSec=store.get('open',{});
 let state=null;
 
@@ -161,10 +164,11 @@ function h(tag,attrs,...kids){
   return e;
 }
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
-const secOf=u=>'総論'+u.split('-')[0];
+const secOf=u=>u[0]==='各'?'各論'+u.slice(1).split('-')[0]:'総論'+u.split('-')[0];
 function unitName(u){for(const t of DATA.tests)for(const s of t.sections)for(const x of s.units)if(x.id===u)return x.name;return ''}
 function testData(){return DATA.tests.find(t=>t.id===curTest)}
-function pool(pred){return DATA.questions.filter(q=>(filter==='both'||q.src===filter)&&pred(q))}
+function hasNew(){return DATA.questions.some(q=>q.src==='new'&&inTest(q))}
+function pool(pred){const f=hasNew()?filter:'both';return DATA.questions.filter(q=>(f==='both'||q.src===f)&&pred(q))}
 function inTest(q){const t=testData();return t&&t.sections.some(s=>s.units.some(u=>u.id===q.unit))}
 const GRAD=2; // 復習モードで続けて正解すると卒業する回数
 function streak(r){return r.s!=null?r.s:(r.last?1:0)}
@@ -179,7 +183,7 @@ function renderHome(){
   state=null;app.replaceChildren();
   const tm=TESTS_META.find(t=>t.id===curTest);
   app.append(h('h1',null,'人体構造総論 クイズ'),
-    h('p',{class:'mute'},'過去問（エクセル）＋スライドから作った新規問題'));
+    h('p',{class:'mute'},curTest==='t2'?'小テストの出題プール（全問）':'過去問（エクセル）＋スライドから作った新規問題'));
   const tabs=h('div',{class:'tabs',role:'group','aria-label':'小テスト'});
   for(const t of TESTS_META){
     tabs.append(h('button',{'aria-pressed':String(t.id===curTest),onclick:()=>{curTest=t.id;store.set('test',curTest);renderHome()}},`${t.name}（${t.range}）`));
@@ -187,7 +191,7 @@ function renderHome(){
   app.append(tabs);
   const td=testData();
   if(!td){
-    app.append(h('div',{class:'card',style:'margin-top:16px'},h('p',null,`${tm.name}（${tm.range}）は準備中です。`),h('p',{class:'mute'},'第1回の範囲を優先して作成しています。')));
+    app.append(h('div',{class:'card',style:'margin-top:16px'},h('p',null,`${tm.name}（${tm.range}）は準備中です。`),h('p',{class:'mute'},'範囲の順に作成しています。')));
     return;
   }
   const dl=daysLeft(tm.date);
@@ -196,19 +200,19 @@ function renderHome(){
   const rv=reviewPool();
   app.append(h('div',{class:'card',style:'margin-top:14px'},
     h('div',{class:'row',style:'justify-content:space-between'},
-      h('span',{class:'mute'},`${tm.name} 小テスト ${tm.date.slice(5).replace('-','/')}`),
+      h('span',{class:'mute'},`${tm.name} 小テスト ${tm.date?tm.date.slice(5).replace('-','/'):'（日程未定）'}`),
       h('span',{class:'mute num'},`正解 ${st.ok} / ${st.n}問`)),
-    h('div',{class:'count'},dl>0?[h('span',{class:'mute'},'あと'),h('b',{class:'num'},dl),h('span',null,'日')]:dl===0?h('b',null,'今日が本番'):h('b',{style:'font-size:20px'},'終了')),
+    h('div',{class:'count'},dl==null?h('span',{class:'mute'},'日程が決まったら残り日数を表示します'):dl>0?[h('span',{class:'mute'},'あと'),h('b',{class:'num'},dl),h('span',null,'日')]:dl===0?h('b',null,'今日が本番'):h('b',{style:'font-size:20px'},'終了')),
     h('div',{class:'bar'},h('i',{style:`width:${st.n?st.ok/st.n*100:0}%`}))
   ));
   // filter
   const seg=h('div',{class:'seg',role:'group','aria-label':'出題範囲'});
   for(const[k,l]of[['both','両方'],['past','過去問のみ'],['new','新規のみ']])
     seg.append(h('button',{'aria-pressed':String(filter===k),onclick:()=>{filter=k;store.set('filter',k);renderHome()}},l));
-  app.append(h('h2',null,'出題する問題'),seg);
+  if(hasNew())app.append(h('h2',null,'出題する問題'),seg);
   // modes
   app.append(h('h2',null,'モード'),h('div',{class:'modes'},
-    h('button',{class:'mode main',onclick:()=>askMock(all)},h('strong',null,'小テスト模試（4セクション）'),h('span',null,`総論1〜4から出題・最後にセクション別の成績`)),
+    h('button',{class:'mode main',onclick:()=>askMock(all)},h('strong',null,'小テスト模試（4セクション）'),h('span',null,`${tm.range}から出題・最後にセクション別の成績`)),
     h('button',{class:'mode'+(rv.length?' due':''),onclick:showReview},h('strong',null,'復習モード'),h('span',null,rv.length?`まちがえた問題 ${rv.length}問`:'まちがえた問題がここにたまります')),
     h('button',{class:'mode',onclick:()=>{const u=all.filter(q=>!hist[q.id]);u.length&&start(shuffle(u).slice(0,20),'未回答から20問')},disabled:!all.some(q=>!hist[q.id])},h('strong',null,'未回答から'),h('span',null,`まだ解いていない ${all.filter(q=>!hist[q.id]).length}問`))
   ));
@@ -225,7 +229,8 @@ function renderHome(){
     card.append(h('p',{class:'mute',style:'font-size:13px'},s.units.map(u=>u.name.replace(/（.*?）/,'')).join('・')));
     card.append(h('div',{class:'bar'},h('i',{style:`width:${ss.n?ss.ok/ss.n*100:0}%`})));
     card.append(h('div',{class:'row',style:'margin-top:10px'},
-      h('button',{class:'btn primary',style:'flex:1',onclick:()=>start(shuffle(qs),s.id),disabled:!qs.length},`${s.id}を全部解く（${qs.length}問）`),
+      h('button',{class:'btn primary',style:'flex:1',onclick:()=>startSet(qs,s.id),disabled:!qs.length},qs.length>SET?`${SET}問ずつ解く`:`全部解く（${qs.length}問）`),
+      qs.length>SET?h('button',{class:'btn',onclick:()=>start(shuffle(qs),s.id)},`全${qs.length}問`):null,
       h('button',{class:'btn',onclick:()=>showList(qs,s.id)},'一覧')));
     if(open){
       const ul=h('div',{class:'units'});
@@ -235,7 +240,7 @@ function renderHome(){
         ul.append(h('div',{class:'unit'},
           h('span',{class:'n'},`${u.id} ${u.name}`),
           h('span',{class:'s num'},`${us.ok}/${uq.length}`+(np?` ・過${np}`:'')),
-          h('button',{class:'mini',onclick:()=>start(shuffle(uq),`${u.id} ${u.name}`),disabled:!uq.length},'解く'),
+          h('button',{class:'mini',onclick:()=>startSet(uq,`${u.id} ${u.name}`),disabled:!uq.length},'解く'),
           h('button',{class:'mini',onclick:()=>showList(uq,`${u.id} ${u.name}`),disabled:!uq.length},'一覧')));
       }
       card.append(ul);
@@ -244,14 +249,14 @@ function renderHome(){
   }
   app.append(h('div',{class:'row',style:'margin-top:20px'},
     h('button',{class:'link',onclick:resetConfirm},'成績をリセット')),
-    h('p',{class:'foot'},'「過去問」バッジは配布されたクイズまとめ（ラベルは元のまま）、「新規」はスライド本文から作成した問題です。画像が必要な過去問と解答の無い問題は除いています。スライドの図は含めていません。'));
+    h('p',{class:'foot'},'「過去問」バッジは配布されたクイズまとめ（ラベルは元のまま）、「新規」はスライド本文から作成した問題です。画像が必要な過去問と解答の無い問題は除いています。元の解答が明らかに誤っていた過去問は直し、解説にその旨を書いています。第2回（各論1〜4）は小テストの出題プールの全問です（図が必要な4問を除く）。正解はLMS表示のままで、疑問のある問題には「備考」を付けています。スライドの図は含めていません。'));
 }
 
 function askMock(all){
   const n=all.length;
   const body=h('div',null,
     h('p',{style:'font-weight:600;margin-bottom:8px'},'小テスト模試'),
-    h('p',{class:'mute',style:'margin-bottom:14px'},'総論1〜4の各セクションから同じ数ずつ出題します。'),
+    h('p',{class:'mute',style:'margin-bottom:14px'},`${TESTS_META.find(t=>t.id===curTest).range}の各セクションから同じ数ずつ出題します。`),
     h('div',{style:'display:grid;gap:8px'},
       ...[[5,'20問（各5問）'],[10,'40問（各10問）'],[0,`全問（${n}問）`]].map(([k,l])=>h('button',{class:'btn'+(k===10?' primary':''),onclick:()=>{$('#dlg').close();mock(all,k)}},l)),
       h('button',{class:'btn',onclick:()=>$('#dlg').close()},'やめる')));
@@ -289,15 +294,16 @@ function showReview(){
   app.append(h('div',{class:'card',style:'margin-top:14px'},
     h('p',null,h('b',{class:'num',style:'font-size:28px'},rv.length),' 問'),
     h('div',{class:'actions'},
-      h('button',{class:'btn primary',onclick:()=>start(shuffle(rv),'復習モード')},'全部解く'),
+      h('button',{class:'btn primary',onclick:()=>startSet(rv,'復習モード')},rv.length>SET?`${SET}問ずつ解く`:'全部解く'),
+      rv.length>SET?h('button',{class:'btn',onclick:()=>start(shuffle(rv),'復習モード')},`全${rv.length}問`):null,
       h('button',{class:'btn',onclick:()=>showList(byWrong,'復習リスト')},'一覧'))));
   const td=testData();
   const tb=h('table',null,h('tr',null,h('th',null,'セクション'),h('th',{class:'r'},'問題数'),h('th',null,'')));
   for(const s of td.sections){const sq=rv.filter(q=>secOf(q.unit)===s.id);
-    tb.append(h('tr',null,h('td',null,s.id),h('td',{class:'r num'},sq.length),h('td',{class:'r'},h('button',{class:'mini',disabled:!sq.length,onclick:()=>start(shuffle(sq),s.id+' の復習')},'解く'))))}
+    tb.append(h('tr',null,h('td',null,s.id),h('td',{class:'r num'},sq.length),h('td',{class:'r'},h('button',{class:'mini',disabled:!sq.length,onclick:()=>startSet(sq,s.id+' の復習')},'解く'))))}
   app.append(h('h2',null,'セクション別'),h('div',{class:'card'},tb));
   const many=byWrong.filter(q=>hist[q.id].w>=2);
-  if(many.length)app.append(h('div',{class:'actions'},h('button',{class:'btn',onclick:()=>start(shuffle(many),'2回以上まちがえた問題')},`2回以上まちがえた ${many.length}問だけ解く`)));
+  if(many.length)app.append(h('div',{class:'actions'},h('button',{class:'btn',onclick:()=>startSet(many,'2回以上まちがえた問題')},`2回以上まちがえた ${many.length}問だけ解く`)));
 }
 function showList(qs,title){
   state=null;app.replaceChildren();window.scrollTo(0,0);
@@ -310,10 +316,11 @@ function showList(qs,title){
       h('p',{class:'q',style:'margin-top:6px'},q.q),
       h('p',{class:'a'},'答え：',h('b',null,answerText(q))),
       q.exp?h('p',{class:'e'},q.exp):null,
+      q.note?h('p',{class:'note'},h('b',null,'備考 '),q.note):null,
       openWhy(q),
       h('p',{class:'e'},`スライド p.${q.page}`)));
   }
-  app.append(h('div',{class:'actions'},h('button',{class:'btn primary',onclick:()=>start(shuffle(qs),title)},'この範囲を解く')));
+  app.append(h('div',{class:'actions'},h('button',{class:'btn primary',onclick:()=>startSet(qs,title)},qs.length>SET?`この範囲から${SET}問解く`:'この範囲を解く')));
 }
 function whyList(q,order,sel){
   if(q.type!=='choice'||!q.why)return null;
@@ -329,9 +336,13 @@ function whyList(q,order,sel){
 function badge(q){return q.src==='past'?h('span',{class:'badge b-past'},'過去問 '+q.id):h('span',{class:'badge b-new'},'新規')}
 
 /* ---------- quiz ---------- */
-function start(qs,title,isMock=false){
+const SET=20; // 「20問ずつ」の1回分
+// 範囲から20問：未回答→前回まちがえた→前回正解の順に優先（同じ中ではランダム）
+function pick(qs){const rank=q=>{const r=hist[q.id];return !r?0:r.last?2:1};return shuffle(qs).sort((a,b)=>rank(a)-rank(b)).slice(0,SET)}
+function startSet(qs,title){if(!qs.length)return;if(qs.length<=SET){start(shuffle(qs),title);return}start(pick(qs),title,false,qs)}
+function start(qs,title,isMock=false,pool=null){
   if(!qs.length)return;
-  state={qs:qs.map(q=>({q,order:q.type==='choice'?shuffle(q.opts.map((_,i)=>i)):null})),i:0,title,isMock,res:[]};
+  state={pool,qs:qs.map(q=>({q,order:q.type==='choice'?shuffle(q.opts.map((_,i)=>i)):null})),i:0,title,isMock,res:[]};
   renderQ();
 }
 function renderQ(){
@@ -394,6 +405,7 @@ function judge(ok,box,given){
     h('p',{class:'v'},ok?'正解':'不正解'),
     (!ok||q.type==='text')?h('p',{class:'a'},'正解：',h('b',null,answerText(q))):null,
     q.exp?h('p',{class:'e'},q.exp):null,
+      q.note?h('p',{class:'note'},h('b',null,'備考 '),q.note):null,
     whyList(q,it.order,it.sel),
     rvNote(ok,wasRv,r),
     h('p',{class:'ref'},`スライド p.${q.page}（${q.unit} ${unitName(q.unit)}）`)),
@@ -422,6 +434,7 @@ function finish(){
   const wrong=s.res.filter(r=>!r.ok);
   app.append(h('div',{class:'actions'},
     h('button',{class:'btn primary',disabled:!wrong.length,onclick:()=>start(shuffle(wrong.map(r=>r.q)),'まちがえた問題')},`まちがえた${wrong.length}問を解き直す`),
+    s.pool?h('button',{class:'btn primary',onclick:()=>startSet(/復習|まちがえた/.test(s.title)?s.pool.filter(inReview):s.pool,s.title)},`続けて次の${SET}問`):null,
     h('button',{class:'btn',onclick:showReview},'復習モードへ')));
   if(wrong.length){
     app.append(h('h2',null,'まちがえた問題'));
@@ -432,6 +445,7 @@ function finish(){
         h('p',{class:'a'},'あなた：',r.given||'（未回答）'),
         h('p',{class:'a'},'正解：',h('b',null,answerText(q))),
         q.exp?h('p',{class:'e'},q.exp):null,
+      q.note?h('p',{class:'note'},h('b',null,'備考 '),q.note):null,
         openWhy(q),
         h('p',{class:'e'},`スライド p.${q.page}`)));
     }
