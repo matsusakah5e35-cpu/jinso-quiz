@@ -213,6 +213,7 @@ function renderHome(){
   // modes
   app.append(h('h2',null,'モード'),h('div',{class:'modes'},
     h('button',{class:'mode main',onclick:()=>askMock(all)},h('strong',null,'小テスト模試（4セクション）'),h('span',null,`${tm.range}から出題・最後にセクション別の成績`)),
+    h('button',{class:'mode',onclick:()=>startRot(all)},h('strong',null,`全範囲から${ROT}問`),h('span',null,rotInfo(all))),
     h('button',{class:'mode'+(rv.length?' due':''),onclick:showReview},h('strong',null,'復習モード'),h('span',null,rv.length?`まちがえた問題 ${rv.length}問`:'まちがえた問題がここにたまります')),
     h('button',{class:'mode',onclick:()=>{const u=all.filter(q=>!hist[q.id]);u.length&&start(shuffle(u).slice(0,20),'未回答から20問')},disabled:!all.some(q=>!hist[q.id])},h('strong',null,'未回答から'),h('span',null,`まだ解いていない ${all.filter(q=>!hist[q.id]).length}問`))
   ));
@@ -339,6 +340,22 @@ function badge(q){return q.src==='past'?h('span',{class:'badge b-past'},'過去�
 const SET=20; // 「20問ずつ」の1回分
 // 範囲から20問：未回答→前回まちがえた→前回正解の順に優先（同じ中ではランダム）
 function pick(qs){const rank=q=>{const r=hist[q.id];return !r?0:r.last?2:1};return shuffle(qs).sort((a,b)=>rank(a)-rank(b)).slice(0,SET)}
+const ROT=30; // 全範囲から30問：一巡するまで同じ問題を出さない
+function rotKey(){return 'rot_'+curTest}
+function rotUsed(all){const ids=new Set(all.map(q=>q.id));return new Set(store.get(rotKey(),[]).filter(id=>ids.has(id)))}
+function rotInfo(all){const n=all.length-rotUsed(all).size;return `${n===all.length?'':`この周の残り ${n}問・`}${all.length}問を一巡するまで同じ問題は出ません`}
+function rotPick(all){
+  let used=rotUsed(all);const out=[],texts=new Set();
+  const take=list=>{for(const q of shuffle(list)){if(out.length>=ROT)break;if(texts.has(q.q))continue;out.push(q);texts.add(q.q)}};
+  take(all.filter(q=>!used.has(q.id)));
+  if(out.length<ROT){ // 一巡した：記録をリセットして残りを埋める
+    store.set(rotKey(),out.map(q=>q.id));used=new Set(out.map(q=>q.id));
+    take(all.filter(q=>!used.has(q.id)));
+  }
+  return out;
+}
+function rotMark(q){if(!state||!state.rot)return;const a=store.get(rotKey(),[]);if(!a.includes(q.id)){a.push(q.id);store.set(rotKey(),a)}}
+function startRot(all){const qs=rotPick(all);if(!qs.length)return;start(qs,`全範囲から${ROT}問`,false,all);state.rot=true}
 function startSet(qs,title){if(!qs.length)return;if(qs.length<=SET){start(shuffle(qs),title);return}start(pick(qs),title,false,qs)}
 function start(qs,title,isMock=false,pool=null){
   if(!qs.length)return;
@@ -399,7 +416,7 @@ function rvNote(ok,wasRv,r){
 function judge(ok,box,given){
   const s=state,it=s.qs[s.i],q=it.q;it.done=true;
   const r=hist[q.id]||{c:0,w:0};const wasRv=inReview(q);if(ok){r.c++;r.s=streak(r)+1}else{r.w++;r.s=0}r.last=ok?1:0;hist[q.id]=r;store.set('hist',hist);
-  s.res.push({q,ok,given});
+  s.res.push({q,ok,given});rotMark(q);
   const last=s.i===s.qs.length-1;
   box.replaceChildren(h('div',{class:'fb '+(ok?'ok':'ng')},
     h('p',{class:'v'},ok?'正解':'不正解'),
@@ -434,6 +451,7 @@ function finish(){
   const wrong=s.res.filter(r=>!r.ok);
   app.append(h('div',{class:'actions'},
     h('button',{class:'btn primary',disabled:!wrong.length,onclick:()=>start(shuffle(wrong.map(r=>r.q)),'まちがえた問題')},`まちがえた${wrong.length}問を解き直す`),
+    s.rot?h('button',{class:'btn primary',onclick:()=>startRot(s.pool)},`続けて次の${ROT}問`):
     s.pool?h('button',{class:'btn primary',onclick:()=>startSet(/復習|まちがえた/.test(s.title)?s.pool.filter(inReview):s.pool,s.title)},`続けて次の${SET}問`):null,
     h('button',{class:'btn',onclick:showReview},'復習モードへ')));
   if(wrong.length){
